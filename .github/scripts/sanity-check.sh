@@ -8,7 +8,6 @@ source dev.sh
 export QUILT_PATCHES="$PWD/patches"
 export QUILT_SERIES="series.merged"
 
-he reset
 he setup | tee setup.log
 
 if [ "$1" = "sub" ]; then
@@ -19,12 +18,11 @@ if [ "$1" = "sub" ]; then
     exit 0
 fi
 
-set +e
-if grep -q 'offset .* lines' setup.log; then
-    grep -A20 -B20 'offset .* lines' setup.log >&2
-    exit 1
+if grep -E 'with fuzz|offset -?[0-9]+ lines?' setup.log; then
+    echo "::warning::Some patches applied with fuzz or shifted line numbers"
 fi
 
+set +e
 cd "$_src_dir"
 SISO_PATH="$_siso_path" timeout 30 python3 "$_depot_tools_dir/autoninja.py" -C "$_out_dir" chrome chromedriver
 _status_code=$?

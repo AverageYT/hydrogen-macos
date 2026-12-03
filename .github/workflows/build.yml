@@ -5,7 +5,7 @@ on:
       runner:
         required: false
         description: "Runner image name"
-        default: "macos-latest"
+        default: "macos-26"
       do-release:
         required: false
         type: boolean
@@ -21,7 +21,7 @@ jobs:
     strategy:
       matrix:
         arch: [arm64, x86_64]
-      fail-fast: true
+      fail-fast: false
       max-parallel: 2
     uses: ./.github/workflows/building.yml
     secrets: inherit
@@ -44,7 +44,10 @@ jobs:
       - name: Copy GitHub specific scripts to git-root folder
         run: cp -va ./.github/scripts/ ./
       - name: Disable Spotlight
-        run: sudo mdutil -a -i off
+        run: |
+          if ! sudo mdutil -i off /System/Volumes/Data; then
+            echo "::warning::Could not disable Spotlight on the workspace volume"
+          fi
       - name: Install coreutils
         run: brew install coreutils
       - name: Prepare release

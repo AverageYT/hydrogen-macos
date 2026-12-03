@@ -147,3 +147,17 @@ jobs:
     with:
       arch: ${{ inputs.arch }}
       os: ${{ inputs.os }}
+
+  verify-build-finished:
+    needs: build_job_10
+    if: ${{ always() && needs.build_job_10.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      BUILD_STATUS: ${{ needs.build_job_10.outputs.status }}
+    steps:
+      - name: Check that the last build partition finished
+        run: |
+          if [[ "$BUILD_STATUS" != "finished" ]]; then
+            echo "::error::Chromium used all ten build partitions without finishing"
+            exit 1
+          fi

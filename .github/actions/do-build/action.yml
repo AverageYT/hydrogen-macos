@@ -1,32 +1,30 @@
 name: Build Helium
+description: Compile Chromium, save progress, and package the completed browser.
 inputs:
   arch:
+    description: Target macOS architecture.
     required: true
-    type: string
-  os:
-    required: true
-    type: string
   GITHUB_TOKEN:
-    required: true
-    type: string
+    description: Token used when downloading previous releases for Sparkle deltas.
   MACOS_CERTIFICATE:
-    type: string
+    description: Base64-encoded Developer ID certificate.
   MACOS_CERTIFICATE_PWD:
-    type: string
+    description: Password for the Developer ID certificate.
   MACOS_CERTIFICATE_NAME:
-    type: string
+    description: Developer ID signing identity.
   MACOS_CI_KEYCHAIN_PWD:
-    type: string
+    description: Password for the temporary build keychain.
   PROD_MACOS_NOTARIZATION_APPLE_ID:
-    type: string
+    description: Apple ID for notarization.
   PROD_MACOS_NOTARIZATION_TEAM_ID:
-    type: string
+    description: Apple Developer team ID.
   PROD_MACOS_NOTARIZATION_PWD:
-    type: string
+    description: App-specific password for notarization.
   PROD_MACOS_SPECIAL_ENTITLEMENTS_PROFILE_B64:
-    type: string
+    description: Base64-encoded provisioning profile for special entitlements.
 outputs:
   status:
+    description: Whether compilation has finished or will resume in the next job.
     value: ${{ steps.build.outputs.status }}
 runs:
   using: composite
@@ -36,7 +34,7 @@ runs:
       shell: bash
 
     - name: Show sccache stats before build
-      run: sccache --show-stats
+      run: sccache --show-stats || echo "::warning::Could not read sccache statistics"
       shell: bash
 
     - name: Build
@@ -45,7 +43,7 @@ runs:
       shell: bash
 
     - name: Show sccache stats after build
-      run: sccache --show-stats
+      run: sccache --show-stats || echo "::warning::Could not read sccache statistics"
       shell: bash
 
     - name: Prepare archive of build as artifact
@@ -63,22 +61,28 @@ runs:
         PROD_MACOS_NOTARIZATION_PWD: ${{ inputs.PROD_MACOS_NOTARIZATION_PWD }}
         PROD_MACOS_SPECIAL_ENTITLEMENTS_PROFILE_B64: ${{ inputs.PROD_MACOS_SPECIAL_ENTITLEMENTS_PROFILE_B64 }}
     - name: Upload part build artifact
+      if: ${{ steps.build.outputs.status == 'running' }}
       uses: actions/upload-artifact@v4
       with:
         name: github_build_artifact_${{ inputs.arch }}
         path: upload_part_build/
+        if-no-files-found: error
         overwrite: true
     - name: Upload logs
+      if: ${{ !cancelled() }}
       uses: actions/upload-artifact@v4
       with:
         name: github_build_logs_${{ inputs.arch }}
-        path: upload_logs/
+        path: |
+          upload_logs/
+          github_actions_*.log
         overwrite: true
     - name: Upload disk-image and hash file as artifact after build
       if: ${{ steps.build.outputs.status == 'finished' }}
       uses: actions/upload-artifact@v4
       with:
         name: ${{ steps.bake.outputs.file_name }}
+        if-no-files-found: error
         path: |
           ${{ steps.bake.outputs.deltas }}
           ./release_asset/${{ steps.bake.outputs.file_name }}

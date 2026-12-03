@@ -1,4 +1,4 @@
-#!/bin/bash -eux
+#!/bin/bash -eu
 
 if command -v greadlink >/dev/null 2>&1; then
   _root_dir="$(dirname "$(greadlink -f "$0")")"
@@ -57,10 +57,10 @@ if ! [ -z "${MACOS_CERTIFICATE_NAME-}" ]; then
   ditto -c -k --keepParent "out/Default/Hydrogen.app" "$TMPDIR/notarize.zip"
 
   # Notarize the app
-  CUSTOM_KEYCHAIN_ARG=""
+  CUSTOM_KEYCHAIN_ARG=()
 
   if ! [ -z "${CI-}" ]; then
-    CUSTOM_KEYCHAIN_ARG="--keychain=~/Library/Keychains/build.keychain-db"
+    CUSTOM_KEYCHAIN_ARG=(--keychain "$HOME/Library/Keychains/build.keychain-db")
   fi
 
   xcrun notarytool \
@@ -68,13 +68,13 @@ if ! [ -z "${MACOS_CERTIFICATE_NAME-}" ]; then
     --apple-id "$PROD_MACOS_NOTARIZATION_APPLE_ID" \
     --team-id "$PROD_MACOS_NOTARIZATION_TEAM_ID" \
     --password "$PROD_MACOS_NOTARIZATION_PWD" \
-    $CUSTOM_KEYCHAIN_ARG
+    ${CUSTOM_KEYCHAIN_ARG[@]+"${CUSTOM_KEYCHAIN_ARG[@]}"}
 
   xcrun notarytool \
     submit "$TMPDIR/notarize.zip" \
     --keychain-profile "notarytool-profile" \
     --wait \
-    $CUSTOM_KEYCHAIN_ARG
+    ${CUSTOM_KEYCHAIN_ARG[@]+"${CUSTOM_KEYCHAIN_ARG[@]}"}
 
   xcrun stapler \
     staple "out/Default/Hydrogen.app"

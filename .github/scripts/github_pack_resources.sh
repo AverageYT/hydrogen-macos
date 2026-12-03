@@ -1,4 +1,5 @@
-#!/bin/bash -eux
+#!/bin/bash -eu
+set -o pipefail
 
 tar -c -f - . | zstd -vv -11 -T0 -o build_resources.tar.zst
 

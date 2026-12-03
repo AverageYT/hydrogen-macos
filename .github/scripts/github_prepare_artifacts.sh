@@ -1,4 +1,5 @@
-#!/bin/bash -eux
+#!/bin/bash -eu
+set -o pipefail
 # Simple script for packing Helium macOS build artifacts on GitHub Actions
 
 _target_cpu="${1:-x86_64}"
@@ -25,19 +26,25 @@ if [[ -f "$_root_dir/build_finished_$_target_cpu.log" ]] ; then
 
   xattr -cs out/Default/Hydrogen.app
 
-  # Prepar the certificate for app signing
-  echo $MACOS_CERTIFICATE | base64 --decode > "$TMPDIR/certificate.p12"
+  # Developer ID signing is optional for build artifacts.
+  if [[ -n "${MACOS_CERTIFICATE_NAME:-}" ]]; then
+    : "${MACOS_CERTIFICATE:?Missing Developer ID certificate}"
+    : "${MACOS_CI_KEYCHAIN_PWD:?Missing CI keychain password}"
+    printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$TMPDIR/certificate.p12"
 
-  security create-keychain -p "$MACOS_CI_KEYCHAIN_PWD" build.keychain
-  security default-keychain -s build.keychain
-  security unlock-keychain -p "$MACOS_CI_KEYCHAIN_PWD" build.keychain
-  security import "$TMPDIR/certificate.p12" -k build.keychain -P "$MACOS_CERTIFICATE_PWD" -T /usr/bin/codesign
-  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$MACOS_CI_KEYCHAIN_PWD" build.keychain
+    security create-keychain -p "$MACOS_CI_KEYCHAIN_PWD" build.keychain
+    security default-keychain -s build.keychain
+    security unlock-keychain -p "$MACOS_CI_KEYCHAIN_PWD" build.keychain
+    security import "$TMPDIR/certificate.p12" -k build.keychain -P "$MACOS_CERTIFICATE_PWD" -T /usr/bin/codesign
+    rm -f "$TMPDIR/certificate.p12"
+    security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$MACOS_CI_KEYCHAIN_PWD" build.keychain
 
-  if ! [ -z "${PROD_MACOS_SPECIAL_ENTITLEMENTS_PROFILE_B64:-}" ]; then
-    export PROD_MACOS_SPECIAL_ENTITLEMENTS_PROFILE_PATH=$(mktemp)
-    echo "$PROD_MACOS_SPECIAL_ENTITLEMENTS_PROFILE_B64" \
-      | base64 --decode > "$PROD_MACOS_SPECIAL_ENTITLEMENTS_PROFILE_PATH"
+    if [[ -n "${PROD_MACOS_SPECIAL_ENTITLEMENTS_PROFILE_B64:-}" ]]; then
+      PROD_MACOS_SPECIAL_ENTITLEMENTS_PROFILE_PATH=$(mktemp)
+      export PROD_MACOS_SPECIAL_ENTITLEMENTS_PROFILE_PATH
+      printf '%s' "$PROD_MACOS_SPECIAL_ENTITLEMENTS_PROFILE_B64" |
+        base64 --decode > "$PROD_MACOS_SPECIAL_ENTITLEMENTS_PROFILE_PATH"
+    fi
   fi
 
   export OUT_DMG_PATH="$_root_dir/$_file_name"
@@ -65,36 +72,31 @@ if [[ -f "$_root_dir/build_finished_$_target_cpu.log" ]] ; then
   mkdir -p release_asset
   mv -vn ./*.dmg release_asset/ || true
 
-  if [ "$_target_cpu" = "x86_64" ]; then
-    DELTA_ARG="--x86"
-  else
-    DELTA_ARG="--arm"
+  if [[ -n "${MACOS_CERTIFICATE_NAME:-}" &&
+        -d "$_src_dir/out/Default/Hydrogen.app/Contents/Frameworks/Hydrogen Framework.framework/Frameworks/Sparkle.framework" ]]; then
+    if [[ "$_target_cpu" == "x86_64" ]]; then
+      DELTA_ARG="--x86"
+    else
+      DELTA_ARG="--arm"
+    fi
+    if ! ./github_prep_sparkle_deltas.sh "$DELTA_ARG" "./release_asset/$_file_name" --out ./release_asset; then
+      echo "::warning::Could not generate Sparkle deltas"
+    fi
   fi
-
-  ./github_prep_sparkle_deltas.sh \
-    $DELTA_ARG "./release_asset/$_file_name" \
-    --out ./release_asset
 
   ls -kahl release_asset/
   du -hs release_asset/
 fi
 
-gsync --file-system "$_src_dir"
+if [[ ! -f "build_finished_$_target_cpu.log" ]]; then
+  gsync --file-system "$_src_dir"
+  mkdir -p upload_part_build
+  tar -C build -c -f - src | zstd -vv -11 -T0 -o upload_part_build/build_src.tar.zst
+  (cd upload_part_build && sha256sum build_src.tar.zst > sums.txt)
+fi
 
-# Needs to be compressed to stay below GitHub's upload limit 2 GB (?!) 2020-11-24; used to be  5-8GB (?)
-tar -C build -c -f - src | zstd -vv -11 -T0 -o build_src.tar.zst
-
-sha256sum ./build_src.tar.zst | tee ./sums.txt
-
-mkdir -p upload_part_build
-mv -vn ./*.zst ./sums.txt upload_part_build/ || true
-cp -va ./*.log upload_part_build/
-
-ls -kahl upload_part_build/
-du -hs upload_part_build/
-
-mkdir upload_logs
-mv -vn ./*.log upload_logs/
+mkdir -p upload_logs
+mv ./*.log upload_logs/
 
 ls -kahl upload_logs/
 du -hs upload_logs/

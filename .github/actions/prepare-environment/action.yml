@@ -1,4 +1,5 @@
 name: Prepare build environment
+description: Set up Xcode and build tools on a macOS runner.
 runs:
   using: composite
   steps:
@@ -16,8 +17,11 @@ runs:
       run: sudo rm -rf $ANDROID_HOME
       shell: bash
     - name: Disable Spotlight
-      run: sudo mdutil -a -i off
+      run: |
+        if ! sudo mdutil -i off /System/Volumes/Data; then
+          echo "::warning::Could not disable Spotlight on the workspace volume"
+        fi
       shell: bash
     - name: Setup Environment and Toolchain
-      run: ./github_setup_env_toolchain.sh ${{ inputs.arch }} | tee -a github_actions_setup_env_toolchain.log
+      run: ./github_setup_env_toolchain.sh | tee -a github_actions_setup_env_toolchain.log
       shell: bash

@@ -12,6 +12,30 @@ elif command -v realpath >/dev/null 2>&1; then
 else
   _root_dir="$(python3 -c 'import os,sys; print(os.path.dirname(os.path.realpath(sys.argv[1])))' "$0")"
 fi
+# Schedule fork-specific translation units before compiling the full browser.
+if [[ "${2:-}" == "compile" ]]; then
+    targets=()
+    targets_file=$(mktemp)
+    trap 'rm -f "$targets_file"' EXIT
+    ninja -C out/Default -t targets all > "$targets_file"
+
+    for object in hydrogen_spaces_controller hydrogen_space_dock_view material_chrome_color_mixer material_tab_strip_color_mixer; do
+        target=$(awk -v suffix="/$object.o:" 'substr($1, length($1) - length(suffix) + 1) == suffix {
+            print substr($1, 1, length($1) - 1)
+            exit
+        }' "$targets_file")
+        if [[ -z "$target" ]]; then
+            echo "Missing expected Chromium object target for $object" >&2
+            exit 1
+        fi
+        targets+=("$target")
+    done
+
+    ninja -C out/Default -k 0 "${targets[@]}" \
+        gen/components/hydrogen_onboarding/resources/hydrogen_onboarding_generated.pak
+    exec ninja -C out/Default chrome chromedriver
+fi
+
 _src_dir="$_root_dir/build/src"
 if [[ -f "$_root_dir/epoch_job_start.txt" ]]; then
   epoch_job_start=$(cat "$_root_dir/epoch_job_start.txt")
@@ -25,7 +49,7 @@ cd "$_src_dir"
 echo $(date +%s) | tee -a "$_root_dir/build_times_$_target_cpu.log"
 echo "status=running" >> $GITHUB_OUTPUT
 
-if ! env | grep -q SCCACHE; then
+if [[ -z "${SCCACHE_DIR:-}${SCCACHE_GHA_ENABLED:-}${SCCACHE_WEBDAV_ENDPOINT:-}" ]]; then
     if [[ -n "${ACTIONS_CACHE_URL:-}" && -n "${ACTIONS_RUNTIME_TOKEN:-}" ]]; then
         export SCCACHE_GHA_ENABLED=on
         export SCCACHE_GHA_VERSION="$_target_cpu"
@@ -38,7 +62,7 @@ export SCCACHE_WEBDAV_KEY_PREFIX="$_target_cpu"
 
 set +e
 
-timeout -k 7m -s SIGTERM ${_remaining_time:-19680}s ninja -C out/Default chrome chromedriver # 328 m as default $_remaining_time
+timeout -k 7m -s SIGTERM "${_remaining_time:-19680}s" "$_root_dir/github_build.sh" "$_target_cpu" compile
 
 _error_code="${?}"
 if [[ "$_error_code" -eq 124 ]]; then
