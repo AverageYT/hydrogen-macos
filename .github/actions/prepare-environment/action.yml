@@ -14,7 +14,10 @@ runs:
       run: ./github_prepare_xcode.sh
       shell: bash
     - name: Cleanup Android Related Stuff
-      run: sudo rm -rf $ANDROID_HOME
+      run: |
+        if [[ -n "${ANDROID_HOME:-}" ]]; then
+          sudo rm -rf -- "$ANDROID_HOME"
+        fi
       shell: bash
     - name: Disable Spotlight
       run: |

@@ -38,6 +38,7 @@ jobs:
         with:
           name: hydrogen_macos_resources_${{ inputs.arch }}
           path: upload_build_resources/
+        if-no-files-found: error
 
   build_job_01:
     needs: retrieve-resources
