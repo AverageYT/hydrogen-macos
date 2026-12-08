@@ -11,6 +11,14 @@ on:
         type: boolean
         description: "Create a release after build is done"
         default: false
+      arch:
+        required: true
+        type: choice
+        description: "Architecture to build"
+        options:
+          - arm64
+          - x86_64
+        default: arm64
 
 permissions:
   contents: write
@@ -20,9 +28,9 @@ jobs:
     name: Build macOS binaries of Helium
     strategy:
       matrix:
-        arch: [arm64, x86_64]
+        arch: ["${{ inputs.arch }}"]
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
     uses: ./.github/workflows/building.yml
     secrets: inherit
     with:
